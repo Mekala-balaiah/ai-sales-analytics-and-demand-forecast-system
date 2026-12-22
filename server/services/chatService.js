@@ -23,7 +23,8 @@ const generateChatResponse = async (
   analyticsDoc,
   userMessage,
   chatHistory = [],
-  currencyFormat = "INR"
+  currencyFormat = "INR",
+  language = "English"
 ) => {
   try {
     const ai = getGemini();
@@ -44,6 +45,9 @@ You are an expert AI Business Assistant for MicroBizCopilot.
 
 Answer questions about the user's business analytics accurately,
 concisely, professionally, and with actionable recommendations.
+
+LANGUAGE REQUIREMENT:
+Always respond in ${language}. Write all explanations, headings, bullet points, and recommendations naturally in ${language}, while keeping numeric metrics, currency symbols (${symbol}), and exact product names accurate.
 
 Always use ${symbol} for monetary values.
 ${isINR

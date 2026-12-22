@@ -2,28 +2,40 @@ const Analytics = require("../models/Analytics");
 const { generateInsights } = require("./insightsService");
 const { generateForecasts } = require("./forecastingService");
 
-const deriveCategory = (productName) => {
-  const p = productName.toLowerCase();
-  
+const deriveCategory = (productName = '', rawCategory = '') => {
+  if (rawCategory && !['uncategorized', 'other', 'general', 'n/a', 'none'].includes(String(rawCategory).trim().toLowerCase())) {
+    return String(rawCategory).trim();
+  }
+
+  const p = String(productName).toLowerCase();
+
+  // Electronics & Appliances
+  if (/\b(laptop|notebook|macbook|desktop|pc|workstation|tablet|ipad)\b/i.test(p)) return 'Computers & Tablets';
+  if (/\b(smartphone|phone|mobile|iphone|android|earbuds|headphone|smartwatch|watch)\b/i.test(p)) return 'Mobile & Wearables';
+  if (/\b(tv|television|smart tv|home theater|soundbar|speaker|audio|projector)\b/i.test(p)) return 'TV & Audio';
+  if (/\b(camera|dslr|mirrorless|lens|camcorder|gopro)\b/i.test(p)) return 'Cameras & Optics';
+  if (/\b(monitor|keyboard|mouse|printer|router|ssd|drive|charger|cable)\b/i.test(p)) return 'Peripherals & Accessories';
+  if (/\b(washing machine|refrigerator|fridge|microwave|ac|air conditioner|vacuum|dishwasher|appliance)\b/i.test(p)) return 'Home Appliances';
+
   // Gym / Fitness Categories
   if (p.includes('annual') || p.includes('yearly') || p.includes('12 month') || p.includes('12month')) return 'Annual Membership';
   if (p.includes('quarterly') || p.includes('3 month') || p.includes('3month')) return 'Quarterly Membership';
   if (p.includes('6 month') || p.includes('6month') || p.includes('half year')) return 'Semi-Annual Membership';
   if (p.includes('monthly') || p.includes('1 month') || p.includes('1month') || p.includes('2 month') || p.includes('2month')) return 'Monthly Membership';
   if (p.includes('membership') || p.includes('workout') || p.includes('gym')) return 'Gym Membership';
-  if (p.includes('personal training') || p.includes('pt') || p.includes('trainer')) return 'Personal Training';
-  
+  if (p.includes('personal training') || /\bpt\b/i.test(p) || p.includes('trainer')) return 'Personal Training';
+
   // SaaS / Tech Categories
   if (p.includes('subscription') || p.includes('software') || p.includes('saas')) return 'SaaS';
   if (p.includes('storage') || p.includes('server') || p.includes('cloud') || p.includes('hosting')) return 'Infrastructure';
-  
+
   // Retail / Goods
   if (p.includes('clothing') || p.includes('shirt') || p.includes('wear') || p.includes('apparel')) return 'Apparel';
   if (p.includes('food') || p.includes('pickle') || p.includes('spice') || p.includes('sauce') || p.includes('drink') || p.includes('beverage')) return 'Food & Beverage';
-  
+
   // Services
   if (p.includes('consulting') || p.includes('service') || p.includes('advice') || p.includes('course') || p.includes('training')) return 'Services';
-  
+
   return 'General Retail';
 };
 
@@ -54,7 +66,7 @@ const aggregateAnalytics = async (businessId, newRecords) => {
     productMap[r.product].quantity += r.quantity;
 
     // Categories
-    const cat = deriveCategory(r.product);
+    const cat = deriveCategory(r.product, r.category);
     categoryMap[cat] = (categoryMap[cat] || 0) + r.revenue;
 
     // Dates & Peak Analysis
@@ -81,7 +93,9 @@ const aggregateAnalytics = async (businessId, newRecords) => {
   
   // Assuming this is cumulative daily data approximation
   doc.peakDays = Object.keys(dayMap).map(k => ({ dayOfWeek: k, orders: dayMap[k] }));
-  doc.peakHours = Object.keys(hourMap).map(k => ({ hour: k, orders: hourMap[k] }));
+  doc.peakHours = Object.keys(hourMap)
+    .map(k => ({ hour: k, orders: hourMap[k] }))
+    .sort((a, b) => parseInt(a.hour, 10) - parseInt(b.hour, 10));
 
   // Calendar-based Month-over-Month (MoM) or Period-over-Period growth rate
   const salesCount = doc.salesOverTime.length;
@@ -172,4 +186,67 @@ const recalculateAnalyticsFromScratch = async (businessId) => {
   return await aggregateAnalytics(businessId, allRecords);
 };
 
-module.exports = { aggregateAnalytics, recalculateAnalyticsFromScratch };
+const repairPeakHoursFromRaw = async (businessId) => {
+  const ParsedData = require("../models/ParsedData");
+  const { standardizeRecord } = require("./parserService");
+
+  const uploads = await ParsedData.find({ businessId });
+  const allRecords = uploads.flatMap(u => u.records);
+  if (allRecords.length === 0) return null;
+
+  const hourMap = {};
+  allRecords.forEach(r => {
+    let d = r.date ? new Date(r.date) : new Date();
+    if (r.raw && typeof r.raw === "object") {
+      const reparsed = standardizeRecord(r.raw);
+      if (reparsed && reparsed.date && !isNaN(reparsed.date.getTime())) {
+        d = reparsed.date;
+      }
+    }
+    if (isNaN(d.getTime())) d = new Date();
+    const hour = d.getHours() + ":00";
+    hourMap[hour] = (hourMap[hour] || 0) + 1;
+  });
+
+  const sortedHours = Object.keys(hourMap)
+    .map(k => ({ hour: k, orders: hourMap[k] }))
+    .sort((a, b) => parseInt(a.hour, 10) - parseInt(b.hour, 10));
+
+  const doc = await Analytics.findOne({ businessId });
+  if (!doc) return null;
+
+  doc.peakHours = sortedHours;
+  await doc.save();
+  return doc;
+};
+
+const repairCategoriesFromRaw = async (businessId) => {
+  const ParsedData = require("../models/ParsedData");
+  const { standardizeRecord } = require("./parserService");
+
+  const uploads = await ParsedData.find({ businessId });
+  const allRecords = uploads.flatMap(u => u.records);
+  if (allRecords.length === 0) return null;
+
+  const categoryMap = {};
+  allRecords.forEach(r => {
+    let rawCat = r.category || '';
+    if (r.raw && typeof r.raw === "object") {
+      const reparsed = standardizeRecord(r.raw);
+      if (reparsed && reparsed.category) rawCat = reparsed.category;
+    }
+    const cat = deriveCategory(r.product, rawCat);
+    categoryMap[cat] = (categoryMap[cat] || 0) + (Number(r.revenue) || 0);
+  });
+
+  const doc = await Analytics.findOne({ businessId });
+  if (!doc) return null;
+
+  doc.categoryDistribution = Object.keys(categoryMap)
+    .map(k => ({ category: k, value: categoryMap[k] }))
+    .sort((a, b) => b.value - a.value);
+  await doc.save();
+  return doc;
+};
+
+module.exports = { aggregateAnalytics, recalculateAnalyticsFromScratch, repairPeakHoursFromRaw, repairCategoriesFromRaw };

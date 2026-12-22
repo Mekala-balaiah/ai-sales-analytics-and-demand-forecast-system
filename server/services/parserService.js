@@ -4,6 +4,74 @@ const xlsx = require("xlsx");
 const ParsedData = require("../models/ParsedData");
 const { aggregateAnalytics } = require("./analyticsService");
 
+const parseTimeOnly = (val) => {
+  if (val === undefined || val === null || val === "") return null;
+
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return { hour: val.getHours(), minute: val.getMinutes(), second: val.getSeconds() };
+  }
+
+  if (typeof val === "number") {
+    // Excel fractional day (0 <= val < 1) or Excel datetime serial
+    const fraction = val >= 1 ? val - Math.floor(val) : val;
+    if (fraction >= 0 && fraction < 1) {
+      const totalSeconds = Math.round(fraction * 86400);
+      const hour = Math.floor(totalSeconds / 3600) % 24;
+      const minute = Math.floor((totalSeconds % 3600) / 60);
+      const second = totalSeconds % 60;
+      return { hour, minute, second };
+    }
+    return null;
+  }
+
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+
+    // Match HH:MM(:SS)? (AM/PM)? or H (AM/PM)
+    const timeMatch = trimmed.match(/^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*(AM|PM)?$/i);
+    if (timeMatch) {
+      let hour = parseInt(timeMatch[1], 10);
+      const minute = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
+      const second = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
+      const ampm = timeMatch[4] ? timeMatch[4].toUpperCase() : null;
+
+      if (ampm === "PM" && hour < 12) hour += 12;
+      if (ampm === "AM" && hour === 12) hour = 0;
+
+      if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 59) {
+        return { hour, minute, second };
+      }
+    }
+
+    // Check if it's a full datetime string containing time (e.g., "1899-12-30T14:30:00")
+    const embeddedTime = trimmed.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i);
+    if (embeddedTime) {
+      let hour = parseInt(embeddedTime[1], 10);
+      const minute = parseInt(embeddedTime[2], 10);
+      const second = embeddedTime[3] ? parseInt(embeddedTime[3], 10) : 0;
+      const ampm = embeddedTime[4] ? embeddedTime[4].toUpperCase() : null;
+
+      if (ampm === "PM" && hour < 12) hour += 12;
+      if (ampm === "AM" && hour === 12) hour = 0;
+
+      if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 59) {
+        return { hour, minute, second };
+      }
+    }
+  }
+
+  return null;
+};
+
+const applyAmPm = (hour, ampm) => {
+  if (!ampm) return hour;
+  const upper = ampm.toUpperCase();
+  if (upper === "PM" && hour < 12) return hour + 12;
+  if (upper === "AM" && hour === 12) return 0;
+  return hour;
+};
+
 const parseRobustDate = (val) => {
   if (!val) return new Date();
 
@@ -20,8 +88,8 @@ const parseRobustDate = (val) => {
     const trimmed = val.trim();
     if (!trimmed) return new Date();
 
-    // Check for DD-MM-YY(YY) or DD/MM/YY(YY) formats
-    const dmyRegex = /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})(?:\s*,\s*|\s+)?(?:\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?/;
+    // Check for DD-MM-YY(YY) or DD/MM/YY(YY) formats with optional time & AM/PM
+    const dmyRegex = /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})(?:[T,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i;
     const dmyMatch = trimmed.match(dmyRegex);
     if (dmyMatch) {
       const day = parseInt(dmyMatch[1], 10);
@@ -30,7 +98,8 @@ const parseRobustDate = (val) => {
       if (year < 100) {
         year = year < 50 ? 2000 + year : 1900 + year;
       }
-      const hour = dmyMatch[4] ? parseInt(dmyMatch[4], 10) : 0;
+      let hour = dmyMatch[4] ? parseInt(dmyMatch[4], 10) : 0;
+      hour = applyAmPm(hour, dmyMatch[7]);
       const minute = dmyMatch[5] ? parseInt(dmyMatch[5], 10) : 0;
       const second = dmyMatch[6] ? parseInt(dmyMatch[6], 10) : 0;
 
@@ -38,14 +107,15 @@ const parseRobustDate = (val) => {
       if (!isNaN(d.getTime())) return d;
     }
 
-    // Check for YYYY-MM-DD or YYYY/MM/DD formats
-    const ymdRegex = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\s*,\s*|\s+)?(?:\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?/;
+    // Check for YYYY-MM-DD or YYYY/MM/DD formats with optional time & AM/PM
+    const ymdRegex = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i;
     const ymdMatch = trimmed.match(ymdRegex);
     if (ymdMatch) {
       const year = parseInt(ymdMatch[1], 10);
       const month = parseInt(ymdMatch[2], 10) - 1;
       const day = parseInt(ymdMatch[3], 10);
-      const hour = ymdMatch[4] ? parseInt(ymdMatch[4], 10) : 0;
+      let hour = ymdMatch[4] ? parseInt(ymdMatch[4], 10) : 0;
+      hour = applyAmPm(hour, ymdMatch[7]);
       const minute = ymdMatch[5] ? parseInt(ymdMatch[5], 10) : 0;
       const second = ymdMatch[6] ? parseInt(ymdMatch[6], 10) : 0;
 
@@ -87,8 +157,13 @@ const standardizeRecord = (record) => {
   const keys = Object.keys(record);
 
   const dateKey = findBestKey(keys, 
-    ["purchase_date", "order_date", "sales_date", "transaction_date", "date", "time", "timestamp", "created"],
+    ["purchase_date", "order_date", "sales_date", "transaction_date", "date", "timestamp", "created"],
     ["birth", "delivery", "ship", "end", "expiry", "due"]
+  );
+
+  const timeKey = findBestKey(keys,
+    ["order_time", "sales_time", "transaction_time", "purchase_time", "time", "hour", "created_time"],
+    ["delivery", "ship", "end", "expiry", "due", "lead", "zone", "stamp"]
   );
 
   const productKey = findBestKey(keys,
@@ -121,8 +196,17 @@ const standardizeRecord = (record) => {
     ["code", "id"]
   );
 
+  let parsedDate = dateKey && record[dateKey] !== undefined ? parseRobustDate(record[dateKey]) : new Date();
+  if (timeKey && timeKey !== dateKey && record[timeKey] !== undefined) {
+    const t = parseTimeOnly(record[timeKey]);
+    if (t) {
+      parsedDate = new Date(parsedDate.getTime());
+      parsedDate.setHours(t.hour, t.minute, t.second, 0);
+    }
+  }
+
   return {
-    date: dateKey && record[dateKey] !== undefined ? parseRobustDate(record[dateKey]) : new Date(),
+    date: parsedDate,
     product: productKey ? String(record[productKey]) : "Unknown Product",
     category: categoryKey ? String(record[categoryKey]) : "Uncategorized",
     quantity: quantityKey ? parseInt(record[quantityKey]) || 1 : 1,
@@ -218,4 +302,4 @@ const parseFileAndDeriveAnalytics = async (uploadFile, businessId, fileType) => 
   return result;
 };
 
-module.exports = { parseFileAndDeriveAnalytics };
+module.exports = { parseFileAndDeriveAnalytics, standardizeRecord };

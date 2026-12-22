@@ -1,23 +1,35 @@
 import React, { useEffect, useState, useContext } from 'react';
 import { Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
 import { BusinessContext } from '../context/BusinessContext';
 import { AnalyticsContext } from '../context/AnalyticsContext';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, Legend } from 'recharts';
-import { TrendingUp, AlertTriangle, Info, Zap } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, Legend
+} from 'recharts';
+import { TrendingUp, TrendingDown, DollarSign, ShoppingBag, Sparkles, Target, ArrowUpRight, Upload } from 'lucide-react';
 import { formatCurrency } from '../utils/currencyFormatter';
 
-const COLORS = ['#00e676', '#b388ff', '#0984e3', '#ff7675', '#fdcb6e', '#e17055', '#00cec9', '#6c5ce7'];
+const COLORS = ['#2563eb', '#0891b2', '#10b981', '#6366f1', '#f59e0b', '#9333ea'];
 
 const truncateLabel = (value) => {
   if (typeof value !== 'string') return value;
   return value.length > 15 ? value.substring(0, 15) + '...' : value;
 };
 
+const tooltipStyle = {
+  backgroundColor: 'var(--panel-bg)',
+  borderColor: 'var(--border-color)',
+  borderRadius: '12px',
+  color: 'var(--text-primary)',
+  fontSize: '0.8rem',
+  boxShadow: 'var(--card-shadow-hover)'
+};
+
 const Dashboard = () => {
-  const { token } = useContext(AuthContext);
   const { activeBusiness } = useContext(BusinessContext);
   const { appState } = useContext(AnalyticsContext);
+  const { t } = useLanguage();
   const { analytics: data, loading } = appState;
 
   const [currencyFormat, setCurrencyFormat] = useState(() => {
@@ -28,101 +40,171 @@ const Dashboard = () => {
     localStorage.setItem('currencyFormat', currencyFormat);
   }, [currencyFormat]);
 
-  const getInsightIcon = (type) => {
-    switch (type) {
-      case 'positive': return <TrendingUp color="var(--success-color)" size={20} />;
-      case 'negative': return <AlertTriangle color="var(--danger-color)" size={20} />;
-      case 'recommendation': return <Zap color="var(--accent-purple)" size={20} />;
-      default: return <Info color="var(--accent-color)" size={20} />;
-    }
-  };
-
-  const getInsightColor = (type) => {
-    switch (type) {
-      case 'positive': return 'var(--success-color)';
-      case 'negative': return 'var(--danger-color)';
-      case 'recommendation': return 'var(--accent-purple)';
-      default: return 'var(--accent-color)';
-    }
-  };
-
-  if (loading) return <div style={{ textAlign: 'center', marginTop: '50px' }}>Loading Dashboard...</div>;
+  if (loading) {
+    return (
+      <div className="bi-card" style={{ textAlign: 'center', padding: '64px 24px' }}>
+        <p style={{ fontSize: '0.95rem', fontWeight: 500 }}>Loading Enterprise Intelligence Dashboard...</p>
+      </div>
+    );
+  }
 
   const isDataEmpty = !data || data.totalRevenue === 0;
+  const growthDelta = data ? data.growthPercent - 100 : 0;
+  const isPositiveGrowth = growthDelta >= 0;
 
   return (
-    <div>
-      <div className="mb-4 flex justify-between items-center" style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <div>
-          <h1 style={{ fontSize: '2rem' }}>Analytics Dashboard</h1>
-          <p style={{ color: 'var(--text-secondary)' }}>What happened? Why happened? What will happen next?</p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      {/* Executive Hero Banner */}
+      <div className="bi-hero">
+        <div style={{ maxWidth: '640px' }}>
+          <div className="bi-hero-badge">
+            <Sparkles size={13} />
+            <span>{t('heroBadge')}</span>
+          </div>
+          <h1 style={{ color: '#ffffff', fontSize: '1.5rem', fontWeight: 800, marginBottom: '6px' }}>
+            {t('heroTitle')}
+          </h1>
+          <p style={{ color: '#dbeafe', fontSize: '0.85rem' }}>
+            {t('heroSubtitle')} <strong style={{ color: '#ffffff' }}>{activeBusiness?.businessName || 'your workspace'}</strong>
+          </p>
         </div>
-        <div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <select
             className="input-control"
-            style={{ width: 'auto', marginBottom: 0 }}
+            style={{
+              width: 'auto',
+              marginBottom: 0,
+              background: 'rgba(255,255,255,0.16)',
+              borderColor: 'rgba(255,255,255,0.3)',
+              color: '#ffffff',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              padding: '9px 12px',
+              borderRadius: '12px'
+            }}
             value={currencyFormat}
             onChange={(e) => setCurrencyFormat(e.target.value)}
           >
-            <option value="INR">Data is already in INR</option>
-            <option value="USD_TO_INR">Data is in USD (Convert to INR)</option>
+            <option value="INR" style={{ color: '#0f172a' }}>Currency: INR</option>
+            <option value="USD_TO_INR" style={{ color: '#0f172a' }}>USD → INR</option>
           </select>
+
+          <Link to="/insights" className="bi-hero-btn">
+            <Sparkles size={15} />
+            <span>{t('askAiBriefing')}</span>
+          </Link>
         </div>
       </div>
 
       {isDataEmpty ? (
-        <div className="glass-panel" style={{ textAlign: 'center', padding: '64px' }}>
-          <h2 style={{ color: 'var(--text-secondary)' }}>No Data Available</h2>
-          <p className="mb-4">You have not uploaded any data for this business yet.</p>
-          <Link to="/upload" className="btn-primary" style={{ textDecoration: 'none' }}>Go to Upload Dataset</Link>
+        <div className="bi-card" style={{ textAlign: 'center', padding: '64px 24px' }}>
+          <h2 style={{ marginBottom: '8px' }}>{t('noDatasetTitle')}</h2>
+          <p className="mb-3" style={{ maxWidth: '460px', margin: '0 auto 24px auto', fontSize: '0.9rem' }}>
+            {t('noDatasetDesc')}
+          </p>
+          <Link to="/upload" className="btn-primary" style={{ textDecoration: 'none' }}>
+            <Upload size={16} />
+            <span>{t('uploadDatasetBtn')}</span>
+          </Link>
         </div>
       ) : (
         <>
           {/* 1. KPI Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '24px', marginBottom: '32px' }}>
-            <div className="glass-panel text-center">
-              <p style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Total Revenue</p>
-              <h2 style={{ color: 'var(--accent-color)', fontSize: '1.7rem', margin: '8px 0' }}>
+          <div className="kpi-grid">
+            <div className="bi-card bi-card-hover" style={{ padding: '16px 20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>{t('totalRevenue')}</span>
+                <DollarSign size={16} color="var(--accent-color)" />
+              </div>
+              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
                 {formatCurrency(data.totalRevenue, currencyFormat)}
-              </h2>
+              </div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--success-text)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <TrendingUp size={12} />
+                <span>{t('cumulativeSales')}</span>
+              </div>
             </div>
-            <div className="glass-panel text-center">
-              <p style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Total Orders</p>
-              <h2 style={{ color: 'var(--text-primary)', fontSize: '2.0rem', margin: '8px 0' }}>
+
+            <div className="bi-card bi-card-hover" style={{ padding: '16px 20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>{t('totalOrders')}</span>
+                <ShoppingBag size={16} color="var(--accent-cyan)" />
+              </div>
+              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
                 {data.totalOrders.toLocaleString()}
-              </h2>
+              </div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 500, color: 'var(--text-secondary)', marginTop: '6px' }}>
+                {t('processedTx')}
+              </div>
             </div>
-            <div className="glass-panel text-center">
-              <p style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Growth Rate</p>
-              <h2 style={{ color: data.growthPercent === 100 ? 'var(--text-secondary)' : (data.growthPercent > 100 ? 'var(--success-color)' : 'var(--danger-color)'), fontSize: '2.2rem', margin: '8px 0' }}>
-                {data.growthPercent === 100 ? '—' : (data.growthPercent > 100 ? '↑' : '↓')} {Math.abs(data.growthPercent - 100).toFixed(1)}%
-              </h2>
+
+            <div className="bi-card bi-card-hover" style={{ padding: '16px 20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>{t('growthRate')}</span>
+                {isPositiveGrowth ? <TrendingUp size={16} color="var(--success-color)" /> : <TrendingDown size={16} color="var(--danger-color)" />}
+              </div>
+              <div style={{
+                fontSize: '1.35rem',
+                fontWeight: 800,
+                color: data.growthPercent === 100 ? 'var(--text-primary)' : (isPositiveGrowth ? 'var(--success-text)' : 'var(--danger-text)'),
+                letterSpacing: '-0.02em'
+              }}>
+                {data.growthPercent === 100 ? '0.0%' : `${isPositiveGrowth ? '+' : '-'}${Math.abs(growthDelta).toFixed(1)}%`}
+              </div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 500, color: 'var(--text-secondary)', marginTop: '6px' }}>
+                {t('periodVelocity')}
+              </div>
             </div>
-            <div className="glass-panel text-center">
-              <p style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Forecast Accuracy</p>
-              <h2 style={{ color: 'var(--accent-purple)', fontSize: '2.2rem', margin: '8px 0' }}>
+
+            <div className="bi-card bi-card-hover" style={{ padding: '16px 20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>{t('forecastAccuracy')}</span>
+                <Target size={16} color="var(--accent-indigo)" />
+              </div>
+              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--accent-indigo)', letterSpacing: '-0.02em' }}>
                 {data.forecastAccuracy}%
-              </h2>
+              </div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 500, color: 'var(--text-secondary)', marginTop: '6px' }}>
+                {t('regressionConfidence')}
+              </div>
             </div>
           </div>
 
           {/* 2. Sales Trend Chart */}
-          <div className="glass-panel mb-4">
-            <h3 className="mb-4">Sales Trend (Revenue Over Time)</h3>
-            <div style={{ width: '100%', height: '350px' }}>
+          <div className="bi-card bi-card-hover">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('salesTrendTitle')}</h3>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t('salesTrendSub')}</p>
+              </div>
+              <Link
+                to="/insights"
+                style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent-color)',
+                  textDecoration: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}
+              >
+                <span>{t('aiDeepDive')}</span>
+                <ArrowUpRight size={14} />
+              </Link>
+            </div>
+            <div style={{ width: '100%', height: '320px' }}>
               <ResponsiveContainer>
                 <LineChart data={data.salesOverTime}>
-                  <defs>
-                    <linearGradient id="lineColor" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--accent-color)" stopOpacity={0.8} />
-                      <stop offset="95%" stopColor="var(--accent-color)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
-                  <XAxis dataKey="date" stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)' }} minTickGap={30} />
-                  <YAxis stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)' }} />
-                  <Tooltip contentStyle={{ backgroundColor: 'var(--panel-bg)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} itemStyle={{ color: 'var(--text-primary)' }} />
-                  <Line type="monotone" dataKey="revenue" stroke="var(--accent-color)" strokeWidth={2} dot={false} activeDot={{ r: 6 }} />
+                  <XAxis dataKey="date" stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)', fontSize: 11 }} minTickGap={30} />
+                  <YAxis stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)', fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: 'var(--text-primary)' }} />
+                  <Line type="monotone" dataKey="revenue" stroke="#2563eb" strokeWidth={2.5} dot={false} activeDot={{ r: 5 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -130,15 +212,31 @@ const Dashboard = () => {
 
           {/* 3. Product Performance | 4. Revenue Distribution */}
           <div className="responsive-grid cols-2">
-            <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: '412px' }}>
-              <h3 className="mb-4">Product Performance (Quantity Sold)</h3>
-              <div style={{ width: '100%', flex: 1, minHeight: '300px' }}>
+            <div className="bi-card bi-card-hover" style={{ display: 'flex', flexDirection: 'column', minHeight: '390px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+                <div>
+                  <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('productPerfTitle')}</h3>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t('productPerfSub')}</p>
+                </div>
+                <Link
+                  to="/analytics"
+                  style={{
+                    fontSize: '0.75rem', fontWeight: 600, padding: '6px 10px', borderRadius: '8px',
+                    background: 'var(--accent-soft)', color: 'var(--accent-color)', textDecoration: 'none',
+                    display: 'inline-flex', alignItems: 'center', gap: '4px'
+                  }}
+                >
+                  <span>{t('explore')}</span>
+                  <ArrowUpRight size={14} />
+                </Link>
+              </div>
+              <div style={{ width: '100%', flex: 1, minHeight: '280px' }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.productPerformance.slice(0, 7)} margin={{ bottom: 45, left: 5, right: 5, top: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
-                    <XAxis 
-                      dataKey="product" 
-                      stroke="var(--text-secondary)" 
+                    <XAxis
+                      dataKey="product"
+                      stroke="var(--text-secondary)"
                       tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                       tickFormatter={truncateLabel}
                       interval={0}
@@ -146,79 +244,70 @@ const Dashboard = () => {
                       textAnchor="end"
                       height={75}
                     />
-                    <YAxis stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)' }} />
-                    <Tooltip 
-                      cursor={{ fill: 'rgba(255,255,255,0.05)' }} 
-                      contentStyle={{ backgroundColor: 'var(--panel-bg)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} 
-                      itemStyle={{ color: 'var(--text-primary)' }}
-                    />
-                    <Bar dataKey="quantity" fill="var(--accent-purple)" radius={[4, 4, 0, 0]} />
+                    <YAxis stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)', fontSize: 11 }} />
+                    <Tooltip cursor={{ fill: 'rgba(37, 99, 235, 0.06)' }} contentStyle={tooltipStyle} itemStyle={{ color: 'var(--text-primary)' }} />
+                    <Bar dataKey="quantity" fill="#4f46e5" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: '412px' }}>
-              <h3 className="mb-4">Revenue Distribution</h3>
-              <div style={{ display: 'flex', flex: 1, alignItems: 'center', gap: '20px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                {/* Left side: Pie Chart */}
-                <div style={{ flex: '1 1 200px', height: '240px', position: 'relative' }}>
+            <div className="bi-card bi-card-hover" style={{ display: 'flex', flexDirection: 'column', minHeight: '390px' }}>
+              <div style={{ marginBottom: '16px' }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('revDistTitle')}</h3>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t('revDistSub')}</p>
+              </div>
+              <div style={{ display: 'flex', flex: 1, alignItems: 'center', gap: '16px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                <div style={{ flex: '1 1 190px', height: '230px', position: 'relative' }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={data.productPerformance.slice(0, 5)}
                         dataKey="revenue"
                         nameKey="product"
-                        cx="50%" cy="50%"
-                        outerRadius={85}
-                        innerRadius={60}
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={82}
+                        innerRadius={56}
                         paddingAngle={3}
                         cornerRadius={4}
                         stroke="var(--panel-bg)"
                         strokeWidth={2}
-                        labelLine={false}
-                        label={({ cx, cy, midAngle, innerRadius, outerRadius, percent }) => {
-                          if (percent < 0.05) return null; // hide very small text
-                          const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
-                          const x = cx + radius * Math.cos(-midAngle * Math.PI / 180);
-                          const y = cy + radius * Math.sin(-midAngle * Math.PI / 180);
-                          return (
-                            <text x={x} y={y} fill="#0a192f" textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={600}>
-                              {(percent * 100).toFixed(0)}%
-                            </text>
-                          );
-                        }}
                       >
                         {data.productPerformance.slice(0, 5).map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip 
-                        contentStyle={{ background: 'var(--panel-bg)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} 
-                        itemStyle={{ color: 'var(--text-primary)' }}
-                      />
+                      <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: 'var(--text-primary)' }} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
-                
-                {/* Right side: Custom Legend */}
-                <div style={{ flex: '1 2 240px', display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+
+                <div style={{ flex: '1 2 220px', display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
                   {data.productPerformance.slice(0, 5).map((entry, index) => {
                     const percent = ((entry.revenue / data.totalRevenue) * 100).toFixed(0);
                     return (
-                      <div key={entry.product} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.03)' }}>
+                      <div
+                        key={entry.product}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '8px 12px',
+                          borderRadius: '10px',
+                          background: 'var(--surface-subtle)',
+                          border: '1px solid var(--border-color)'
+                        }}
+                      >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, marginRight: '8px' }}>
                           <div style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: COLORS[index % COLORS.length], flexShrink: 0 }} />
-                          <span 
-                            style={{ fontSize: '0.85rem', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }} 
-                            title={entry.product}
-                          >
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }} title={entry.product}>
                             {entry.product}
                           </span>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-                          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{percent}%</span>
-                          <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--accent-color)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{percent}%</span>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-color)' }}>
                             {formatCurrency(entry.revenue, currencyFormat)}
                           </span>
                         </div>
@@ -232,44 +321,43 @@ const Dashboard = () => {
 
           {/* 5. Daily Comparison | 6. Peak Hours */}
           <div className="responsive-grid cols-2-reverse">
-            <div className="glass-panel">
-              <h3 className="mb-4">Daily Sales Comparison</h3>
-              <div style={{ width: '100%', height: '300px' }}>
+            <div className="bi-card bi-card-hover">
+              <div style={{ marginBottom: '16px' }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('dailyCompTitle')}</h3>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t('dailyCompSub')}</p>
+              </div>
+              <div style={{ width: '100%', height: '280px' }}>
                 <ResponsiveContainer>
                   <BarChart data={data.peakDays} layout="vertical">
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" horizontal={false} />
-                    <XAxis type="number" stroke="var(--text-secondary)" />
-                    <YAxis dataKey="dayOfWeek" type="category" stroke="var(--text-secondary)" width={100} />
-                    <Tooltip 
-                      cursor={{ fill: 'rgba(149, 43, 43, 0.05)' }} 
-                      contentStyle={{ backgroundColor: 'var(--panel-bg)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} 
-                      itemStyle={{ color: 'var(--text-primary)' }}
-                    />
-                    <Bar dataKey="orders" fill="var(--accent-color)" radius={[0, 4, 4, 0]} />
+                    <XAxis type="number" stroke="var(--text-secondary)" tick={{ fontSize: 11 }} />
+                    <YAxis dataKey="dayOfWeek" type="category" stroke="var(--text-secondary)" tick={{ fontSize: 11 }} width={95} />
+                    <Tooltip cursor={{ fill: 'rgba(16, 185, 129, 0.06)' }} contentStyle={tooltipStyle} itemStyle={{ color: 'var(--text-primary)' }} />
+                    <Bar dataKey="orders" fill="#10b981" radius={[0, 6, 6, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            <div className="glass-panel">
-              <h3 className="mb-4">Peak Sales Hours</h3>
-              <div style={{ width: '100%', height: '300px' }}>
+            <div className="bi-card bi-card-hover">
+              <div style={{ marginBottom: '16px' }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('peakHoursTitle')}</h3>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t('peakHoursSub')}</p>
+              </div>
+              <div style={{ width: '100%', height: '280px' }}>
                 <ResponsiveContainer>
                   <AreaChart data={data.peakHours}>
                     <defs>
                       <linearGradient id="colorHours" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="var(--accent-purple)" stopOpacity={0.8} />
-                        <stop offset="95%" stopColor="var(--accent-purple)" stopOpacity={0} />
+                        <stop offset="5%" stopColor="#0891b2" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="#0891b2" stopOpacity={0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
-                    <XAxis dataKey="hour" stroke="var(--text-secondary)" />
-                    <YAxis stroke="var(--text-secondary)" />
-                    <Tooltip 
-                      contentStyle={{ background: 'var(--panel-bg)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} 
-                      itemStyle={{ color: 'var(--text-primary)' }}
-                    />
-                    <Area type="monotone" dataKey="orders" stroke="var(--accent-purple)" fillOpacity={1} fill="url(#colorHours)" />
+                    <XAxis dataKey="hour" stroke="var(--text-secondary)" tick={{ fontSize: 11 }} />
+                    <YAxis stroke="var(--text-secondary)" tick={{ fontSize: 11 }} />
+                    <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: 'var(--text-primary)' }} />
+                    <Area type="monotone" dataKey="orders" stroke="#0891b2" strokeWidth={2.5} fillOpacity={1} fill="url(#colorHours)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -277,22 +365,33 @@ const Dashboard = () => {
           </div>
 
           {/* 7. Forecast Chart */}
-          <div className="glass-panel mb-4">
-            <h3 className="mb-4" style={{ display: 'flex', justifyContent: 'space-between' }}>
-              Demand Forecast (AI Predictive Model)
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 400 }}>Historical vs Predicted</span>
-            </h3>
+          <div className="bi-card bi-card-hover">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+              <div>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('demandForecastTitle')}</h3>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t('demandForecastSub')}</p>
+              </div>
+              <Link
+                to="/forecast"
+                style={{
+                  fontSize: '0.75rem', fontWeight: 600, padding: '6px 12px', borderRadius: '8px',
+                  background: 'var(--success-soft)', color: 'var(--success-text)', textDecoration: 'none',
+                  display: 'inline-flex', alignItems: 'center', gap: '4px'
+                }}
+              >
+                <span>{t('viewForecastMatrix')}</span>
+                <ArrowUpRight size={14} />
+              </Link>
+            </div>
             {data.predictions && data.predictions.length > 0 ? (
-              <div style={{ width: '100%', height: '350px' }}>
+              <div style={{ width: '100%', height: '320px' }}>
                 {(() => {
-                  // Combine last 14 days of actual data with 7 days of predictions for a continuous line chart
                   const lastActuals = data.salesOverTime.slice(-14).map(item => ({
                     name: item.date,
                     actual: item.revenue,
                     predicted: null
                   }));
 
-                  // Connect the lines seamlessly 
                   if (lastActuals.length > 0) {
                     lastActuals[lastActuals.length - 1].predicted = lastActuals[lastActuals.length - 1].actual;
                   }
@@ -310,39 +409,30 @@ const Dashboard = () => {
                       <AreaChart data={combinedData}>
                         <defs>
                           <linearGradient id="colorActual" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="var(--accent-color)" stopOpacity={0.8} />
-                            <stop offset="95%" stopColor="var(--accent-color)" stopOpacity={0} />
+                            <stop offset="5%" stopColor="#2563eb" stopOpacity={0.25} />
+                            <stop offset="95%" stopColor="#2563eb" stopOpacity={0} />
                           </linearGradient>
                           <linearGradient id="colorPredicted" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="var(--success-color)" stopOpacity={0.8} />
-                            <stop offset="95%" stopColor="var(--success-color)" stopOpacity={0} />
+                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.25} />
+                            <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
                           </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
-                        <XAxis dataKey="name" stroke="var(--text-secondary)" minTickGap={30} />
-                        <YAxis stroke="var(--text-secondary)" />
-                        <Tooltip 
-                          contentStyle={{ backgroundColor: 'var(--panel-bg)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} 
-                          itemStyle={{ color: 'var(--text-primary)' }}
-                        />
-                        <Legend 
-                          verticalAlign="top" 
-                          height={36} 
-                          formatter={(value) => <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{value}</span>}
-                        />
-                        <Area type="monotone" dataKey="actual" name="Historical Sales" stroke="var(--accent-color)" strokeWidth={3} fillOpacity={1} fill="url(#colorActual)" dot={false} activeDot={{ r: 6 }} />
-                        <Area type="monotone" dataKey="predicted" name="AI Forecast" stroke="var(--success-color)" strokeWidth={3} strokeDasharray="5 5" fillOpacity={1} fill="url(#colorPredicted)" dot={false} activeDot={{ r: 8 }} />
+                        <XAxis dataKey="name" stroke="var(--text-secondary)" tick={{ fontSize: 11 }} minTickGap={30} />
+                        <YAxis stroke="var(--text-secondary)" tick={{ fontSize: 11 }} />
+                        <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: 'var(--text-primary)' }} />
+                        <Legend verticalAlign="top" height={36} formatter={(value) => <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.8rem' }}>{value}</span>} />
+                        <Area type="monotone" dataKey="actual" name="Historical Sales" stroke="#2563eb" strokeWidth={2.5} fillOpacity={1} fill="url(#colorActual)" dot={false} activeDot={{ r: 5 }} />
+                        <Area type="monotone" dataKey="predicted" name="AI Forecast" stroke="#10b981" strokeWidth={2.5} strokeDasharray="5 5" fillOpacity={1} fill="url(#colorPredicted)" dot={false} activeDot={{ r: 6 }} />
                       </AreaChart>
                     </ResponsiveContainer>
-                  )
+                  );
                 })()}
               </div>
             ) : (
-              <p>Upload more historical data to unlock AI Forecasting.</p>
+              <p style={{ fontSize: '0.85rem' }}>Upload more historical data to unlock AI Forecasting.</p>
             )}
           </div>
-
-
         </>
       )}
     </div>

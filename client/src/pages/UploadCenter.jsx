@@ -1,18 +1,26 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { UploadCloud, CheckCircle, AlertCircle, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { UploadCloud, CheckCircle, AlertCircle, Trash2, Database, FileSpreadsheet, Sparkles } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import { BusinessContext } from '../context/BusinessContext';
 import { AnalyticsContext } from '../context/AnalyticsContext';
+import { useLanguage } from '../context/LanguageContext';
+import { useToast } from '../context/ToastContext';
+import ConfirmModal from '../components/ConfirmModal';
 import { API_BASE_URL } from '../utils/apiConfig';
 
 const UploadCenter = () => {
   const { token } = useContext(AuthContext);
   const { activeBusiness } = useContext(BusinessContext);
   const { refreshAnalytics } = useContext(AnalyticsContext);
+  const { t } = useLanguage();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState(null);
   const [isError, setIsError] = useState(false);
+  const [modalState, setModalState] = useState({ open: false, type: null, payload: null, title: '', message: '' });
 
   const [history, setHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -29,7 +37,7 @@ const UploadCenter = () => {
         setHistory(data);
       }
     } catch (err) {
-      console.error("Failed to fetch upload history:", err);
+      console.error('Failed to fetch upload history:', err);
     } finally {
       setLoadingHistory(false);
     }
@@ -77,23 +85,40 @@ const UploadCenter = () => {
       if (!res.ok) {
         throw new Error(data.error ? `${data.message}: ${data.error}` : data.message);
       }
-      
-      setMessage('Data processed successfully! Dashboard is now updated.');
+
+      setMessage('Data processed successfully! Redirecting to dashboard...');
       setIsError(false);
       setFile(null);
       await refreshAnalytics();
-      await fetchHistory();
+      showToast('Dataset uploaded and analyzed successfully!', 'success');
+      navigate('/');
     } catch (err) {
-      setMessage(err.message);
+      const errorDetail = err.message || 'Could not process the uploaded file.';
+      setMessage(errorDetail);
       setIsError(true);
+      setModalState({
+        open: true,
+        type: 'upload-error',
+        payload: null,
+        title: 'Upload Failed — Try Again',
+        message: `${errorDetail} Please check your file format and try again.`
+      });
     } finally {
       setUploading(false);
     }
   };
 
-  const handleDelete = async (fileId) => {
-    if (!window.confirm("Are you sure you want to delete this upload? This will recalculate all dashboard metrics.")) return;
-    
+  const handleDelete = (fileId, fileName) => {
+    setModalState({
+      open: true,
+      type: 'delete-file',
+      payload: fileId,
+      title: 'Delete Dataset?',
+      message: `Are you sure you want to delete "${fileName || 'this dataset'}"? All dashboard metrics and forecasts will be recalculated.`
+    });
+  };
+
+  const confirmDelete = async (fileId) => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/upload/${activeBusiness._id}/file/${fileId}`, {
         method: 'DELETE',
@@ -101,20 +126,30 @@ const UploadCenter = () => {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message);
-      
+
       setMessage('File deleted and dashboard recalculated successfully!');
       setIsError(false);
+      showToast('Dataset deleted successfully.', 'success');
       await refreshAnalytics();
       await fetchHistory();
     } catch (err) {
       setMessage(err.message);
       setIsError(true);
+      showToast(err.message || 'Failed to delete dataset.', 'error');
     }
   };
 
-  const handleReset = async () => {
-    if (!window.confirm("WARNING: Are you sure you want to reset all data for this business? This will delete all uploaded files and clear the dashboard completely.")) return;
-    
+  const handleReset = () => {
+    setModalState({
+      open: true,
+      type: 'reset-all',
+      payload: null,
+      title: 'Reset All Workspace Data?',
+      message: 'This will permanently delete all uploaded datasets and clear your dashboard metrics for this business.'
+    });
+  };
+
+  const confirmReset = async () => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/upload/${activeBusiness._id}/reset`, {
         method: 'DELETE',
@@ -122,132 +157,224 @@ const UploadCenter = () => {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message);
-      
+
       setMessage('All business data has been reset successfully!');
       setIsError(false);
+      showToast('All business data has been reset.', 'success');
       await refreshAnalytics();
       await fetchHistory();
     } catch (err) {
       setMessage(err.message);
       setIsError(true);
+      showToast(err.message || 'Failed to reset data.', 'error');
+    }
+  };
+
+  const closeModal = () => setModalState({ open: false, type: null, payload: null, title: '', message: '' });
+
+  const handleModalConfirm = async () => {
+    const { type, payload } = modalState;
+    closeModal();
+    if (type === 'delete-file' && payload) {
+      await confirmDelete(payload);
+    } else if (type === 'reset-all') {
+      await confirmReset();
     }
   };
 
   return (
-    <div>
-      <h1 className="mb-2">Upload Center</h1>
-      <p className="mb-4">Upload your sales dataset (.csv, .xlsx, .json, or WhatsApp Chat .txt). Our AI will parse and process it automatically.</p>
-      
-      <div 
-        className="glass-panel" 
-        style={{ 
-          border: '2px dashed var(--border-color)', 
-          textAlign: 'center', 
-          padding: '64px 32px',
-          transition: 'all 0.3s'
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      {/* Header Card */}
+      <div className="bi-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+            <Database size={20} color="var(--accent-color)" />
+            <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>{t('businessDatasetTitle')}</h1>
+          </div>
+          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+            {t('businessDatasetSub')}
+          </p>
+        </div>
+        <div className="bi-pill">
+          <span>{history.length} Dataset{history.length === 1 ? '' : 's'}</span>
+        </div>
+      </div>
+
+      {/* Dark Schema Detection Banner (Infinyty style) */}
+      <div style={{
+        padding: '20px',
+        borderRadius: '16px',
+        background: '#0f172a',
+        color: '#ffffff',
+        boxShadow: 'var(--card-shadow)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#60a5fa', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '12px' }}>
+          <Sparkles size={14} />
+          <span>{t('automatedIngestion')}</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', fontSize: '0.78rem' }}>
+          <div style={{ padding: '12px', borderRadius: '12px', background: 'rgba(30, 41, 59, 0.85)', border: '1px solid #334155' }}>
+            <div style={{ fontWeight: 600, color: '#e2e8f0' }}>CSV &amp; Excel (.csv, .xlsx)</div>
+            <div style={{ color: '#94a3b8', fontSize: '0.72rem', marginTop: '2px' }}>Orders, SKUs, Dates, Revenue</div>
+          </div>
+          <div style={{ padding: '12px', borderRadius: '12px', background: 'rgba(30, 41, 59, 0.85)', border: '1px solid #334155' }}>
+            <div style={{ fontWeight: 600, color: '#e2e8f0' }}>Structured JSON (.json)</div>
+            <div style={{ color: '#94a3b8', fontSize: '0.72rem', marginTop: '2px' }}>POS &amp; E-Commerce Exports</div>
+          </div>
+          <div style={{ padding: '12px', borderRadius: '12px', background: 'rgba(30, 41, 59, 0.85)', border: '1px solid #334155' }}>
+            <div style={{ fontWeight: 600, color: '#e2e8f0' }}>WhatsApp Logs (.txt)</div>
+            <div style={{ color: '#94a3b8', fontSize: '0.72rem', marginTop: '2px' }}>AI Order Extraction</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Dropzone */}
+      <div
+        className="bi-card"
+        style={{
+          border: '2px dashed var(--border-color)',
+          textAlign: 'center',
+          padding: '48px 24px',
+          transition: 'border-color 0.2s ease'
         }}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
-        <UploadCloud size={64} style={{ color: 'var(--accent-color)', marginBottom: '16px' }} />
-        <h3 className="mb-2">Drag & drop your file here</h3>
-        <p className="mb-4 text-secondary">Excel, CSV, JSON, TXT files supported.</p>
-        
-        <input 
-          type="file" 
-          id="file-upload" 
-          style={{ display: 'none' }} 
+        <div style={{
+          width: '56px',
+          height: '56px',
+          borderRadius: '16px',
+          background: 'var(--accent-soft)',
+          color: 'var(--accent-color)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginBottom: '14px'
+        }}>
+          <UploadCloud size={28} />
+        </div>
+        <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '6px' }}>{t('dragDropTitle')}</h3>
+        <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '18px' }}>
+          {t('dragDropSub')}
+        </p>
+
+        <input
+          type="file"
+          id="file-upload"
+          style={{ display: 'none' }}
           onChange={handleFileChange}
           accept=".csv, .xlsx, .json, .txt"
         />
-        <label htmlFor="file-upload" className="btn-secondary">
-          Browse Files
-        </label>
-        
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <label htmlFor="file-upload" className="btn-secondary" style={{ cursor: 'pointer' }}>
+            {t('browseFiles')}
+          </label>
+          <button
+            className="btn-primary"
+            disabled={!file || uploading}
+            onClick={handleUpload}
+          >
+            {uploading ? t('processingData') : t('startAnalysis')}
+          </button>
+        </div>
+
         {file && (
-          <div style={{ marginTop: '24px', background: 'var(--bg-color)', padding: '12px', borderRadius: '8px', display: 'inline-block' }}>
-            <p><strong>Selected File:</strong> {file.name}</p>
+          <div style={{
+            marginTop: '18px',
+            background: 'var(--surface-subtle)',
+            border: '1px solid var(--border-color)',
+            padding: '10px 16px',
+            borderRadius: '10px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            fontSize: '0.82rem'
+          }}>
+            <FileSpreadsheet size={16} color="var(--accent-color)" />
+            <span><strong>Selected:</strong> {file.name}</span>
           </div>
         )}
       </div>
 
-      <div style={{ marginTop: '24px', textAlign: 'center' }}>
-        <button 
-          className="btn-primary" 
-          style={{ fontSize: '1.1rem', padding: '12px 32px' }}
-          disabled={!file || uploading}
-          onClick={handleUpload}
-        >
-          {uploading ? 'Processing Data...' : 'Start AI Analysis'}
-        </button>
-      </div>
-
       {message && (
-        <div 
-          className="glass-panel mt-4" 
-          style={{ 
-            display: 'flex', alignItems: 'center', gap: '12px', 
-            background: isError ? 'rgba(248, 81, 73, 0.1)' : 'rgba(46, 160, 67, 0.1)',
-            borderColor: isError ? 'var(--danger-color)' : 'var(--success-color)',
-            color: isError ? 'var(--danger-color)' : 'var(--success-color)'
+        <div
+          className="bi-card"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            padding: '14px 18px',
+            background: isError ? 'var(--danger-soft)' : 'var(--success-soft)',
+            borderColor: isError ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)',
+            color: isError ? 'var(--danger-text)' : 'var(--success-text)',
+            fontSize: '0.85rem',
+            fontWeight: 600
           }}
         >
-          {isError ? <AlertCircle /> : <CheckCircle />}
-          {message}
+          {isError ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
+          <span>{message}</span>
         </div>
       )}
 
-      {/* Upload History Section */}
-      <div className="glass-panel mt-4">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <h3>Upload History</h3>
+      {/* Upload History Table */}
+      <div className="bi-card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+          <div>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('uploadHistoryTitle')}</h3>
+            <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t('uploadHistorySub')}</p>
+          </div>
           {history.length > 0 && (
-            <button 
-              className="btn-danger" 
-              style={{ padding: '6px 12px', fontSize: '0.9rem' }}
-              onClick={handleReset}
-            >
-              Reset All Data
+            <button className="btn-danger" onClick={handleReset}>
+              {t('resetAllData')}
             </button>
           )}
         </div>
-        
+
         {loadingHistory ? (
-          <p style={{ color: 'var(--text-secondary)' }}>Loading history...</p>
+          <p style={{ fontSize: '0.85rem' }}>Loading history...</p>
         ) : history.length === 0 ? (
-          <p style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>No files uploaded yet.</p>
+          <p style={{ fontSize: '0.85rem', fontStyle: 'italic' }}>No files uploaded yet.</p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <div className="bi-table-wrap">
+            <table className="bi-table">
               <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
-                  <th style={{ padding: '12px 8px' }}>File Name</th>
-                  <th style={{ padding: '12px 8px' }}>Type</th>
-                  <th style={{ padding: '12px 8px' }}>Records</th>
-                  <th style={{ padding: '12px 8px' }}>Uploaded At</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'right' }}>Action</th>
+                <tr>
+                  <th>{t('fileName')}</th>
+                  <th>{t('type')}</th>
+                  <th>{t('records')}</th>
+                  <th>{t('uploadedAt')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('action')}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody style={{ fontFamily: 'var(--font-mono)' }}>
                 {history.map(item => (
-                  <tr key={item._id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                    <td style={{ padding: '12px 8px', fontWeight: 500 }}>{item.fileName}</td>
-                    <td style={{ padding: '12px 8px' }}><span className="badge" style={{ padding: '4px 8px', background: 'var(--border-color)', borderRadius: '4px', fontSize: '0.8rem' }}>{item.fileType.toUpperCase()}</span></td>
-                    <td style={{ padding: '12px 8px' }}>{item.recordCount.toLocaleString()}</td>
-                    <td style={{ padding: '12px 8px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                  <tr key={item._id}>
+                    <td style={{ fontWeight: 600, fontFamily: 'var(--font-family)' }}>{item.fileName}</td>
+                    <td>
+                      <span className="badge" style={{ background: 'var(--accent-soft)', color: 'var(--accent-color)' }}>
+                        {item.fileType.toUpperCase()}
+                      </span>
+                    </td>
+                    <td>{item.recordCount.toLocaleString()}</td>
+                    <td style={{ color: 'var(--text-secondary)' }}>
                       {new Date(item.uploadedAt).toLocaleString()}
                     </td>
-                    <td style={{ padding: '12px 8px', textAlign: 'right' }}>
-                      <button 
-                        style={{ 
-                          background: 'none', border: 'none', cursor: 'pointer', 
-                          color: 'var(--danger-color)', display: 'inline-flex', alignItems: 'center',
-                          padding: '4px', borderRadius: '4px'
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: 'var(--danger-text)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '6px',
+                          borderRadius: '8px'
                         }}
-                        onClick={() => handleDelete(item._id)}
+                        onClick={() => handleDelete(item._id, item.fileName)}
                         title="Delete Upload"
                       >
-                        <Trash2 size={18} />
+                        <Trash2 size={16} />
                       </button>
                     </td>
                   </tr>
@@ -257,6 +384,17 @@ const UploadCenter = () => {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={modalState.open}
+        title={modalState.title}
+        message={modalState.message}
+        variant={modalState.type === 'upload-error' ? 'error' : 'danger'}
+        confirmText={modalState.type === 'upload-error' ? 'Try Again' : modalState.type === 'reset-all' ? 'Reset All' : 'Delete'}
+        showCancel={modalState.type !== 'upload-error'}
+        onConfirm={handleModalConfirm}
+        onCancel={closeModal}
+      />
     </div>
   );
 };

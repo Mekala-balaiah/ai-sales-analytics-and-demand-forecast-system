@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthContext } from './context/AuthContext';
 import { BusinessContext } from './context/BusinessContext';
 import { AnalyticsProvider } from './context/AnalyticsContext';
@@ -33,13 +33,21 @@ const BusinessRoute = ({ children }) => {
 
 const AppLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
+  const location = useLocation();
+  const isCopilotPage = location.pathname === '/insights';
+
   return (
     <div className="app-layout">
-      <Sidebar isOpen={sidebarOpen} setIsOpen={setSidebarOpen} />
-      <div className="main-content">
-        <TopNav toggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
-        {children}
+      <TopNav toggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
+      <div className="app-body">
+        <Sidebar isOpen={sidebarOpen} setIsOpen={setSidebarOpen} />
+        <main className="main-content">
+          <div className="main-inner">
+            {children}
+          </div>
+        </main>
       </div>
+      {!isCopilotPage && <AIChatAssistant />}
     </div>
   );
 };
@@ -69,7 +77,6 @@ function App() {
                     <Route path="/forecast" element={<Forecast />} />
                     <Route path="/profile" element={<Profile />} />
                   </Routes>
-                  <AIChatAssistant />
                 </AppLayout>
               </AnalyticsProvider>
             </BusinessRoute>
