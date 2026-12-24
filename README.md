@@ -6,6 +6,11 @@ An intelligent, full-stack Business Analytics and Forecasting Dashboard.
 
 The AI Business Analytics Dashboard helps businesses upload historical sales data, generate actionable insights using Google's Gemini AI, and forecast future trends. It features authenticated access (including Google authentication), multi-business profile management, dynamic charts, and a conversational AI assistant with multilingual responses.
 
+## 🔗 Live Demo
+
+- **App:** https://microbizcopilot.vercel.app
+- **API:** https://api-node-microbiz-copilot.onrender.com
+
 ## 🌟 Key Features
 
 - **Authentication:** Email/password registration and login, plus Google authentication.
